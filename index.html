@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Voxify — Anime Audio to Subtitles</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+JP:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090B10'/%3E%3Crect x='6' y='12' width='3' height='8' rx='1.5' fill='%23E85D4A'/%3E%3Crect x='11.5' y='7' width='3' height='18' rx='1.5' fill='%23E85D4A'/%3E%3Crect x='17' y='10' width='3' height='12' rx='1.5' fill='%2338BDF8'/%3E%3Crect x='22.5' y='13' width='3' height='6' rx='1.5' fill='%2338BDF8'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="/src/client/styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <!-- Top Studio Bar -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <div class="brand-mark" aria-hidden="true">
+            <span class="bar b1"></span>
+            <span class="bar b2"></span>
+            <span class="bar b3"></span>
+            <span class="bar b4"></span>
+          </div>
+          <h1 class="brand-title">VOXIFY</h1>
+          <span class="brand-subtitle">Anime Audio → Subtitles</span>
+        </div>
+
+        <div class="topbar-right">
+          <span class="model-pill" id="model-pill" title="Cloudflare Workers AI ASR Model">
+            <span class="status-dot" aria-hidden="true"></span>
+            Whisper v3 Turbo • Workers AI
+          </span>
+          <button
+            type="button"
+            class="icon-btn"
+            id="help-toggle"
+            aria-label="Usage tips and shortcuts"
+            aria-expanded="false"
+            aria-controls="help-popover"
+            title="Tips & shortcuts"
+          >
+            ?
+          </button>
+        </div>
+
+        <div class="help-popover" id="help-popover" hidden>
+          <div class="help-popover-title">Quick Workflow</div>
+          <ol class="help-list">
+            <li>Drop an audio clip cut from an anime episode.</li>
+            <li>Set the <strong>Episode Offset</strong> to the exact start time of the cut.</li>
+            <li>Transcribe via Workers AI, then tweak offset or switch <code>.SRT</code> / <code>.ASS</code> live.</li>
+            <li>Click <strong>Copy Output</strong> to paste straight into Aegisub or your subtitle editor.</li>
+          </ol>
+          <div class="help-shortcuts">
+            <span><kbd>Ctrl</kbd>+<kbd>Enter</kbd> Transcribe</span>
+            <span>Auto-chunks clips &gt; 2 min</span>
+          </div>
+        </div>
+      </header>
+
+      <!-- Optional Access Passphrase Bar (shown only if Worker has ACCESS_TOKEN set) -->
+      <div class="auth-bar" id="auth-bar" hidden>
+        <div class="auth-bar-inner">
+          <label for="access-token-input" class="auth-label">Access Passphrase</label>
+          <input
+            type="password"
+            id="access-token-input"
+            class="auth-input"
+            placeholder="Enter Worker passphrase to enable transcription…"
+            autocomplete="off"
+          />
+          <span class="auth-hint">Stored only for this browser session.</span>
+        </div>
+      </div>
+
+      <!-- Main 2-Column Workbench -->
+      <main class="workbench">
+        <!-- LEFT PANEL: Controls & Configuration -->
+        <aside class="controls-panel" aria-label="Transcription controls">
+          <!-- 1. Audio Source -->
+          <section class="control-section">
+            <div class="section-header">
+              <span class="section-label">1. Audio Source</span>
+              <span class="section-meta" id="audio-hint-meta">WAV, MP3, M4A, FLAC, OGG</span>
+            </div>
+
+            <div
+              class="dropzone"
+              id="dropzone"
+              role="button"
+              tabindex="0"
+              aria-label="Upload anime audio clip"
+            >
+              <input
+                type="file"
+                id="audio-file-input"
+                accept="audio/*,.wav,.mp3,.m4a,.flac,.ogg,.opus,.aac,.webm"
+                hidden
+              />
+              <svg class="dropzone-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 15V3" />
+                <path d="m7 8 5-5 5 5" />
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              </svg>
+              <div class="dropzone-title">Drop anime audio clip here</div>
+              <div class="dropzone-sub">or click to browse • auto-resampled to 16kHz WAV</div>
+            </div>
+
+            <div class="file-card" id="file-card" hidden>
+              <div class="file-card-top">
+                <div class="file-info">
+                  <div class="file-name" id="file-name" title="">clip.wav</div>
+                  <div class="file-meta" id="file-meta">0.0 MB • 00:00</div>
+                </div>
+                <button
+                  type="button"
+                  class="icon-btn file-remove-btn"
+                  id="remove-file-btn"
+                  aria-label="Remove audio file"
+                  title="Remove audio file"
+                >
+                  ×
+                </button>
+              </div>
+              <audio id="audio-preview" class="audio-player" controls preload="metadata"></audio>
+            </div>
+          </section>
+
+          <!-- 2. Episode Offset Timing -->
+          <section class="control-section">
+            <div class="section-header">
+              <label class="section-label" for="offset-input">2. Episode Offset Timing</label>
+              <button type="button" class="text-btn" id="offset-reset-btn" hidden>Reset</button>
+            </div>
+
+            <div class="offset-input-wrap" id="offset-input-wrap">
+              <svg class="offset-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="10" />
+                <polyline points="12 6 12 12 16 14" />
+              </svg>
+              <input
+                type="text"
+                id="offset-input"
+                class="offset-input"
+                value="00:00:00.000"
+                placeholder="00:12:34.500"
+                spellcheck="false"
+                inputmode="text"
+                aria-describedby="offset-preview"
+              />
+            </div>
+
+            <div class="nudge-row" role="group" aria-label="Nudge offset timing">
+              <button type="button" class="nudge-btn" data-nudge="-1000">-1s</button>
+              <button type="button" class="nudge-btn" data-nudge="-100">-100ms</button>
+              <button type="button" class="nudge-btn" data-nudge="100">+100ms</button>
+              <button type="button" class="nudge-btn" data-nudge="1000">+1s</button>
+            </div>
+
+            <div class="offset-preview" id="offset-preview">
+              Clip <span>00:00:00.000</span> → Ep <strong id="offset-preview-target">00:00:00.000</strong>
+            </div>
+          </section>
+
+          <!-- 3. Output Format & Options -->
+          <section class="control-section">
+            <div class="section-header">
+              <span class="section-label">3. Output Format &amp; Options</span>
+            </div>
+
+            <!-- .SRT / .ASS Segmented Switcher -->
+            <div class="segmented" role="radiogroup" aria-label="Subtitle extension">
+              <button
+                type="button"
+                class="segmented-btn is-active"
+                id="fmt-srt-btn"
+                role="radio"
+                aria-checked="true"
+                data-format="srt"
+              >
+                <span class="seg-dot" aria-hidden="true"></span>
+                .SRT
+              </button>
+              <button
+                type="button"
+                class="segmented-btn"
+                id="fmt-ass-btn"
+                role="radio"
+                aria-checked="false"
+                data-format="ass"
+              >
+                <span class="seg-dot" aria-hidden="true"></span>
+                .ASS
+              </button>
+            </div>
+
+            <!-- Conditional ASS Options -->
+            <div class="ass-options" id="ass-options" hidden>
+              <div class="option-row">
+                <span class="option-label">ASS Scope</span>
+                <div class="mini-segmented" role="radiogroup" aria-label="ASS output scope">
+                  <button
+                    type="button"
+                    class="mini-seg-btn is-active"
+                    id="ass-mode-dialogue"
+                    role="radio"
+                    aria-checked="true"
+                    data-ass-mode="dialogue-only"
+                  >
+                    Dialogue Only
+                  </button>
+                  <button
+                    type="button"
+                    class="mini-seg-btn"
+                    id="ass-mode-full"
+                    role="radio"
+                    aria-checked="false"
+                    data-ass-mode="full"
+                  >
+                    Full .ASS
+                  </button>
+                </div>
+              </div>
+              <div class="option-row">
+                <label class="option-label" for="ass-style-input">Style Name</label>
+                <input
+                  type="text"
+                  id="ass-style-input"
+                  class="compact-input"
+                  value="Default"
+                  placeholder="Default"
+                  maxlength="40"
+                />
+              </div>
+            </div>
+
+            <!-- Whisper Language & Task -->
+            <div class="options-grid">
+              <div class="field-group">
+                <label class="field-label" for="language-select">Audio Language</label>
+                <select id="language-select" class="select-input">
+                  <option value="ja" selected>Japanese (ja)</option>
+                  <option value="auto">Auto-detect</option>
+                  <option value="en">English (en)</option>
+                  <option value="ar">Arabic (ar)</option>
+                  <option value="fr">French (fr)</option>
+                  <option value="es">Spanish (es)</option>
+                  <option value="ko">Korean (ko)</option>
+                  <option value="zh">Chinese (zh)</option>
+                </select>
+              </div>
+
+              <div class="field-group">
+                <label class="field-label" for="task-select">Mode</label>
+                <select id="task-select" class="select-input">
+                  <option value="transcribe" selected>Transcribe</option>
+                  <option value="translate">Translate → EN</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- VAD & Context Prompt -->
+            <div class="vad-row">
+              <label class="checkbox-label" for="vad-checkbox">
+                <input type="checkbox" id="vad-checkbox" checked />
+                <span>Voice Activity Detection (VAD)</span>
+              </label>
+              <span class="vad-hint">Reduces BGM/SFX hallucinations</span>
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="prompt-input">
+                Context / Character Names <span class="optional-tag">optional</span>
+              </label>
+              <input
+                type="text"
+                id="prompt-input"
+                class="text-input"
+                placeholder="e.g. Frieren, Fern, Stark, Zoltraak…"
+                maxlength="600"
+              />
+            </div>
+          </section>
+
+          <!-- Primary Transcribe CTA -->
+          <div class="cta-wrap">
+            <button type="button" class="primary-btn" id="transcribe-btn" disabled>
+              <span class="btn-spinner" id="btn-spinner" hidden aria-hidden="true"></span>
+              <span id="transcribe-btn-label">Transcribe Audio</span>
+            </button>
+            <div class="progress-track" id="progress-track" hidden>
+              <div class="progress-fill" id="progress-fill"></div>
+            </div>
+          </div>
+        </aside>
+
+        <!-- RIGHT PANEL: Subtitle Output & Copy Workspace -->
+        <section class="output-panel" aria-label="Subtitle output workspace">
+          <!-- Output Toolbar -->
+          <div class="output-toolbar">
+            <div class="output-meta-left">
+              <span class="format-badge" id="output-format-badge">.SRT</span>
+              <span class="meta-stat" id="output-line-count">0 lines</span>
+              <span class="meta-divider" aria-hidden="true">•</span>
+              <span class="meta-range" id="output-time-range">—</span>
+            </div>
+
+            <div class="output-actions">
+              <button
+                type="button"
+                class="text-btn reset-edits-btn"
+                id="reset-edits-btn"
+                hidden
+                title="Discard manual edits and re-sync with offset"
+              >
+                Reset edits
+              </button>
+              <button type="button" class="secondary-btn" id="download-btn" disabled>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <line x1="12" y1="15" x2="12" y2="3" />
+                </svg>
+                <span id="download-btn-label">Download .srt</span>
+              </button>
+              <button type="button" class="copy-btn" id="copy-btn" disabled>
+                <svg id="copy-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+                  <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+                </svg>
+                <span id="copy-btn-label">Copy Output</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Inline Error Banner -->
+          <div class="error-banner" id="error-banner" role="alert" hidden>
+            <span class="error-text" id="error-text"></span>
+            <button type="button" class="error-retry-btn" id="error-retry-btn">Retry</button>
+          </div>
+
+          <!-- Output Body -->
+          <div class="output-body">
+            <!-- Empty State -->
+            <div class="output-empty" id="output-empty">
+              <div class="empty-preview" aria-hidden="true">
+                <div class="empty-line dim">1</div>
+                <div class="empty-line tc">00:12:34,500 --&gt; 00:12:37,220</div>
+                <div class="empty-line txt">君の名前は？</div>
+                <div class="empty-line gap"></div>
+                <div class="empty-line dim">2</div>
+                <div class="empty-line tc">00:12:37,800 --&gt; 00:12:40,150</div>
+                <div class="empty-line txt">俺はただの人間じゃない。</div>
+              </div>
+              <div class="empty-caption">
+                Upload an anime audio clip, set its episode offset, and click <strong>Transcribe Audio</strong>.
+              </div>
+              <div class="empty-sub">
+                Subtitles appear here ready for one-click copying — offset &amp; format updates apply live.
+              </div>
+            </div>
+
+            <!-- Loading State -->
+            <div class="output-loading" id="output-loading" hidden>
+              <div class="loading-status-row">
+                <span class="pulse-dot" aria-hidden="true"></span>
+                <span id="loading-status-text">Preparing audio…</span>
+                <span class="loading-timer" id="loading-timer">0.0s</span>
+              </div>
+              <div class="skeleton-blocks" aria-hidden="true">
+                <div class="sk-block">
+                  <div class="sk-line sk-xs"></div>
+                  <div class="sk-line sk-tc"></div>
+                  <div class="sk-line sk-lg"></div>
+                </div>
+                <div class="sk-block">
+                  <div class="sk-line sk-xs"></div>
+                  <div class="sk-line sk-tc"></div>
+                  <div class="sk-line sk-md"></div>
+                </div>
+                <div class="sk-block">
+                  <div class="sk-line sk-xs"></div>
+                  <div class="sk-line sk-tc"></div>
+                  <div class="sk-line sk-xl"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Copyable Subtitle Textarea -->
+            <textarea
+              id="output-textarea"
+              class="output-textarea"
+              spellcheck="false"
+              wrap="off"
+              aria-label="Generated subtitle output"
+              hidden
+            ></textarea>
+          </div>
+
+          <!-- Footer Status Strip -->
+          <div class="output-footer">
+            <div class="footer-left">
+              <span class="offset-sync-badge" id="offset-sync-badge">Offset: +00:00:00.000</span>
+              <span class="footer-meta" id="detected-lang-badge"></span>
+            </div>
+            <div class="footer-right">
+              <span id="output-char-count">0 chars</span>
+              <span class="meta-divider" aria-hidden="true">•</span>
+              <span>UTF-8</span>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script type="module" src="/src/client/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,4 @@
+# Optional passphrase to protect the /api/transcribe endpoint.
+# Leave unset or empty for open public access.
+# For production, set via: npx wrangler secret put ACCESS_TOKEN
+# ACCESS_TOKEN=your-secret-passphrase

@@ -1,0 +1,27 @@
+{
+  "name": "voxify-cloudflare-workers",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently -n worker,client -c yellow,cyan \"wrangler dev\" \"vite\"",
+    "dev:worker": "wrangler dev",
+    "dev:client": "vite",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "deploy": "vite build && wrangler deploy",
+    "dry-run": "vite build && wrangler deploy --dry-run"
+  },
+  "dependencies": {
+    "hono": "^4.7.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250408.0",
+    "concurrently": "^9.1.2",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.0",
+    "vitest": "^3.1.1",
+    "wrangler": "^4.10.0"
+  }
+}
