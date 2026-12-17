@@ -113,4 +113,55 @@ describe('Worker API', () => {
     const res = await app.request('/api/transcribe', { method: 'POST', body: emptyForm }, env);
     expect(res.status).toBe(400);
   });
+
+  it('POST /api/transcribe rejects chunks exceeding 5 MB with 413', async () => {
+    const env = createMockEnv(async () => ({}));
+    const oversized = new Uint8Array(MAX_CHUNK_BYTES + 1);
+    const form = new FormData();
+    form.append('audio', new Blob([oversized], { type: 'audio/wav' }), 'huge.wav');
+
+    const res = await app.request('/api/transcribe', { method: 'POST', body: form }, env);
+    expect(res.status).toBe(413);
+  });
+
+  it('POST /api/transcribe enforces optional RATE_LIMITER binding', async () => {
+    const limitSpy = vi.fn(async () => ({ success: false }));
+    const env: Env = {
+      ...createMockEnv(async () => ({ segments: [] })),
+      RATE_LIMITER: { limit: limitSpy },
+    };
+
+    const form = new FormData();
+    form.append('audio', new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/wav' }), 'clip.wav');
+
+    const res = await app.request(
+      '/api/transcribe',
+      {
+        method: 'POST',
+        headers: { 'CF-Connecting-IP': '203.0.113.10' },
+        body: form,
+      },
+      env,
+    );
+    expect(res.status).toBe(429);
+    expect(limitSpy).toHaveBeenCalledWith({ key: '203.0.113.10' });
+  });
+
+  it('POST /api/transcribe logs raw AI error and returns sanitized 502', async () => {
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const env = createMockEnv(async () => {
+      throw new Error('Internal upstream stack trace secret');
+    });
+
+    const form = new FormData();
+    form.append('audio', new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/wav' }), 'clip.wav');
+
+    const res = await app.request('/api/transcribe', { method: 'POST', body: form }, env);
+    expect(res.status).toBe(502);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toBe('Transcription service failed. Please try again later.');
+    expect(body.error).not.toContain('secret');
+    expect(consoleSpy).toHaveBeenCalled();
+    consoleSpy.mockRestore();
+  });
 });

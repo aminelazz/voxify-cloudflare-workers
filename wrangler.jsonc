@@ -11,4 +11,13 @@
   "ai": {
     "binding": "AI"
   }
+  // Optional: enable Cloudflare Workers Rate Limiting for public deployments
+  // (also recommended: `npx wrangler secret put ACCESS_TOKEN`):
+  // "ratelimits": [
+  //   {
+  //     "name": "RATE_LIMITER",
+  //     "namespace_id": "1001",
+  //     "simple": { "limit": 20, "period": 60 }
+  //   }
+  // ]
 }

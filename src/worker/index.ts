@@ -8,11 +8,16 @@ import type {
 } from '../shared/types';
 
 export const WHISPER_MODEL = '@cf/openai/whisper-large-v3-turbo';
-export const MAX_CHUNK_BYTES = 12 * 1024 * 1024; // 12 MB per chunk request
+export const MAX_CHUNK_BYTES = 5 * 1024 * 1024; // 5 MB per chunk request (safe isolate memory headroom)
+
+export interface RateLimiterBinding {
+  limit(options: { key: string }): Promise<{ success: boolean }>;
+}
 
 export interface Env {
   AI: Ai;
   ACCESS_TOKEN?: string;
+  RATE_LIMITER?: RateLimiterBinding;
 }
 
 interface WhisperTurboSegment {
@@ -113,6 +118,17 @@ app.get('/api/config', (c) => {
 });
 
 app.post('/api/transcribe', async (c) => {
+  if (c.env.RATE_LIMITER) {
+    const clientKey =
+      c.req.header('CF-Connecting-IP') ??
+      c.req.header('X-Forwarded-For')?.split(',')[0]?.trim() ??
+      'anonymous';
+    const { success } = await c.env.RATE_LIMITER.limit({ key: clientKey });
+    if (!success) {
+      return c.json({ error: 'Rate limit exceeded. Please wait a moment and try again.' }, 429);
+    }
+  }
+
   const expectedToken = c.env.ACCESS_TOKEN?.trim() ?? '';
   if (expectedToken.length > 0) {
     const providedToken = c.req.header('X-Access-Token')?.trim() ?? '';
@@ -181,8 +197,11 @@ app.post('/api/transcribe', async (c) => {
 
     return c.json(normalizeWhisperOutput(result));
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Workers AI transcription failed.';
-    return c.json({ error: `Transcription failed: ${message}` }, 502);
+    console.error('Workers AI transcription error:', err);
+    return c.json(
+      { error: 'Transcription service failed. Please try again later.' },
+      502,
+    );
   }
 });
 

@@ -13,8 +13,8 @@
   - **`.ASS`**: Advanced SubStation Alpha (`H:MM:SS.cc`), defaulting to **Dialogue Lines Only** for direct pasting into Aegisub, with a toggle for **Full `.ASS` Script (`1920×1080`)** and customizable Style name.
 - **Zero-Network Live Updates**: Adjusting the offset, switching between `.SRT` and `.ASS`, or editing `.ASS` options re-formats the output immediately in the browser without re-calling Workers AI.
 - **Copy-First Workspace**: Editable monospace output area with `JetBrains Mono` + `Noto Sans JP` support, one-click **Copy Output**, and a secondary **Download `.srt` / `.ass`** action.
-- **Client-Side 16kHz WAV Resampling & Auto-Chunking**: Decodes uploaded audio (`WAV`, `MP3`, `M4A`, `FLAC`, `OGG`, `OPUS`, etc.) in the browser, resamples to 16kHz mono WAV, and automatically chunks clips longer than 2 minutes into 90-second segments so requests stay well within Worker limits.
-- **Optional Passphrase Protection**: Open by default; set an `ACCESS_TOKEN` Worker secret to require a session passphrase before transcribing.
+- **Client-Side 16kHz WAV Resampling & Silence-Aware Chunking**: Decodes uploaded audio (`WAV`, `MP3`, `M4A`, `FLAC`, `OGG`, `OPUS`, etc.) in the browser, resamples to 16kHz mono WAV, and automatically splits clips longer than 2 minutes on low-energy silence windows near the 90-second mark (keeping each chunk well under the 5 MB Worker ceiling).
+- **Optional Passphrase & Rate Limiting**: Open by default for quick personal testing; supports an optional `ACCESS_TOKEN` Worker secret and Cloudflare's built-in `RATE_LIMITER` binding to protect your Workers AI quota on public deployments.
 
 ---
 
