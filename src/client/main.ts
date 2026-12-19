@@ -309,10 +309,11 @@ async function runTranscription(): Promise<void> {
       const chunk = prepared.chunks[i];
       const pct = Math.round(15 + ((i + 0.5) / totalChunks) * 75);
       progressFill.style.width = `${pct}%`;
+      const actionLabel = task === 'translate' ? 'Transcribing & translating' : 'Transcribing';
       loadingStatusText.textContent =
         totalChunks > 1
-          ? `Transcribing chunk ${i + 1} of ${totalChunks} via Workers AI…`
-          : 'Transcribing via Workers AI Whisper…';
+          ? `${actionLabel} chunk ${i + 1} of ${totalChunks} via Workers AI…`
+          : `${actionLabel} via Workers AI…`;
 
       const form = new FormData();
       form.append('audio', chunk.blob, chunk.filename);

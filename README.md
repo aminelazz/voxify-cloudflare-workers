@@ -6,7 +6,7 @@
 
 ## Features
 
-- **Cloudflare Workers AI (`@cf/openai/whisper-large-v3-turbo`)**: Fast, multilingual speech-to-text with **Transcribe** and **Translate → English** modes, **Voice Activity Detection (VAD)** enabled by default to suppress BGM/SFX hallucinations, and an optional **Context / Character Names** prompt.
+- **Cloudflare Workers AI (`@cf/openai/whisper-large-v3-turbo`)**: Fast, multilingual speech-to-text with **Voice Activity Detection (VAD)** enabled by default to suppress BGM/SFX hallucinations and an optional **Context / Character Names** prompt. **Translate → English** transcribes timed segments with Whisper v3 Turbo (always keeping accurate segment splitting) and translates them 1-to-1 via **`@cf/google/gemma-4-26b-a4b-it`** (falling back to **`@cf/meta/m2m100-1.2b`** for any failed or omitted line) so subtitle timestamps stay intact.
 - **Episode Offset Timing**: Enter the exact episode timestamp where the audio clip was cut (`HH:MM:SS.mmm`, `MM:SS.m`, `HH:MM:SS,mmm`, or raw seconds) and fine-tune with `-1s`, `-100ms`, `+100ms`, and `+1s` nudge buttons. Every subtitle timestamp is shifted automatically.
 - **`.SRT` & `.ASS` Output**:
   - **`.SRT`**: Standard SubRip format (`HH:MM:SS,mmm --> HH:MM:SS,mmm`).
