@@ -44,10 +44,16 @@
 │       ├── audio.ts        # Browser 16kHz mono WAV resampler & chunker
 │       ├── main.ts         # Workbench state, live formatting, & API integration
 │       └── styles.css      # Design tokens & responsive layout
+├── aegisub/
+│   ├── voxify.lua          # Aegisub Automation 4 Lua 5.1 macro
+│   └── voxify_cli.py       # Zero-dependency Python 3 CLI helper (ffmpeg + API)
 └── tests/
     ├── timecode.test.ts    # Offset parsing & formatting unit tests
     ├── subtitles.test.ts   # SRT/ASS generation & VTT fallback tests
-    └── worker.test.ts      # Hono API & mocked Workers AI binding tests
+    ├── worker.test.ts      # Hono API & mocked Workers AI binding tests
+    ├── audio.test.ts       # Silence-aware chunk splitter tests
+    ├── test_voxify_cli.py  # Python CLI helper unit tests
+    └── test_voxify_lua.lua # Lua 5.1 Aegisub script unit tests
 ```
 
 ---
@@ -94,6 +100,53 @@ When `ACCESS_TOKEN` is set, the UI automatically reveals a session passphrase ba
 
 ---
 
+## Aegisub Automation Script
+
+Transcribe or translate selected lines directly inside Aegisub without leaving your subtitle editor. The integration consists of two dependency-free files under [`aegisub/`](./aegisub):
+
+- **`aegisub/voxify.lua`** — Aegisub Automation 4 macro (Lua 5.1 / LuaJIT, built-in JSON codec).
+- **`aegisub/voxify_cli.py`** — Python 3.8+ standard-library-only helper (no `pip install` needed).
+
+### Installation
+
+1. Copy **`aegisub/voxify.lua`** (and optionally **`aegisub/voxify_cli.py`** right beside it so the script auto-detects its path) into Aegisub's `automation/autoload/` folder:
+   - **Windows:** `%APPDATA%\Aegisub\automation\autoload\`
+   - **Linux / macOS:** `~/.config/aegisub/automation/autoload/` (or `~/.aegisub/automation/autoload/`)
+2. Ensure **Python 3** is installed (`python` on Windows, `python3` on Linux/macOS).
+3. In Aegisub, reload automation scripts (**Automation → Automation… → Rescan Autoload Dir**), open an audio or video file, select dialogue lines, and run **Automation → Voxify Transcribe**.
+
+### Usage & Features
+
+- **Audio Guard:** Cancels cleanly if no audio track is loaded (or if audio is `?dummy`). Resolves `?video` and relative paths automatically.
+- **Non-Destructive Appending:** Original selected lines are never overwritten:
+  - **Per selected line:** Appends a transcribed copy directly after each selected line using that line's `[start, end]`.
+  - **Span / Auto-segment:** Extracts `[min start, max end]` across your selection, splits on low-energy silence windows near 90s if longer than 2 minutes, and appends Whisper-timed lines after the selection.
+- **Language Auto-Detection:** Defaults to `Auto-detect` — `voxify_cli.py` reads the first audio stream's language tag via `ffprobe` (e.g. `jpn` → `ja`), falling back to Whisper auto-detection if untagged. You can also override it in the dropdown.
+- **VAD & Prompt:** `vad_filter` is always sent as `true`. An optional **Initial Prompt** field lets you pass anime character names and terminology.
+- **Built-in FFmpeg Downloader:** Click **`ffmpeg doesn't exist`** in the dialog to download static FFmpeg + FFprobe into `<config_dir>/bin/` and save the path automatically:
+  - **Windows:** `shinchiro/mpv-winbuild-cmake` (auto-fetches `7zr.exe` if 7-Zip isn't installed, matching MPV's `updater.ps1` approach).
+  - **Linux:** `BtbN/FFmpeg-Builds` static GPL `.tar.xz`.
+  - **macOS:** `evermeet.cx` static release `.zip`.
+- **Config Persistence:** Saved under the `"voxify"` key in a dedicated file so it never collides with Aegisub's own `config.json`:
+  - **Windows:** `%APPDATA%\aegisub\config\voxify_workers.json`
+  - **Linux / macOS:** `~/.config/aegisub/config/voxify_workers.json`
+
+### Standalone CLI Usage
+
+`voxify_cli.py` can also be invoked directly from a terminal:
+
+```bash
+python3 aegisub/voxify_cli.py \
+  --audio episode01.mkv \
+  --start-ms 754500 \
+  --end-ms 798200 \
+  --api-url https://your-worker.workers.dev/api/transcribe \
+  --task transcribe \
+  --language auto
+```
+
+---
+
 ## Scripts
 
 | Command | Description |
@@ -101,6 +154,8 @@ When `ACCESS_TOKEN` is set, the UI automatically reveals a session passphrase ba
 | `npm run dev` | Run Wrangler Worker + Vite frontend concurrently |
 | `npm run typecheck` | Run TypeScript type checking (`tsc --noEmit`) |
 | `npm test` | Run Vitest unit and Worker API tests |
+| `python3 -m unittest discover -s tests -p "test_*.py" -v` | Run Python CLI helper unit tests |
+| `lua5.1 tests/test_voxify_lua.lua` | Run Lua 5.1 Aegisub script unit tests |
 | `npm run build` | Build static frontend assets into `dist/client` |
 | `npm run dry-run` | Build assets and verify Wrangler bundle (`wrangler deploy --dry-run`) |
 | `npm run deploy` | Build assets and deploy to Cloudflare Workers |

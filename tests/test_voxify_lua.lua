@@ -1,0 +1,219 @@
+-- Unit tests for aegisub/voxify.lua (Lua 5.1 compatible)
+
+_G.VOXIFY_TEST_MODE = true
+
+local last_message = nil
+local cancel_called = false
+local undo_point = nil
+local mock_props = { audio_file = "", video_file = "" }
+
+_G.aegisub = {
+  register_macro = function() end,
+  decode_path = function(p)
+    if p == "?script" then
+      return "/tmp/anime_ep01"
+    elseif p == "?user" then
+      return "/tmp/aegisub_user"
+    end
+    return p
+  end,
+  project_properties = function()
+    return mock_props
+  end,
+  dialog = {
+    display = function(cfg_dlg, buttons)
+      last_message = cfg_dlg
+      return "OK", {}
+    end,
+  },
+  cancel = function()
+    cancel_called = true
+  end,
+  set_undo_point = function(name)
+    undo_point = name
+  end,
+}
+
+local vox = dofile("aegisub/voxify.lua")
+
+local function assert_eq(actual, expected, msg)
+  if actual ~= expected then
+    error(string.format("%s: expected [%s], got [%s]", msg or "assert_eq", tostring(expected), tostring(actual)))
+  end
+end
+
+-- 1. Pure Lua JSON round-trip (ASCII, Japanese UTF-8, \uXXXX, surrogate pairs, nested arrays/objects)
+do
+  local original = {
+    mode = "per_line",
+    vad_filter = true,
+    count = 42,
+    negative = -3.5,
+    prompt = "Frieren, 君の名前は？",
+    escaped = 'line1\nline2\t"quoted"\\slash',
+    lines = {
+      { index = 1, start_ms = 1000, end_ms = 2500 },
+      { index = 2, start_ms = 3000, end_ms = 4500 },
+    },
+  }
+  local encoded = vox.json_encode(original)
+  local decoded, err = vox.json_decode(encoded)
+  assert(err == nil, "JSON decode error: " .. tostring(err))
+  assert_eq(decoded.mode, "per_line", "mode")
+  assert_eq(decoded.vad_filter, true, "vad_filter")
+  assert_eq(decoded.count, 42, "count")
+  assert_eq(decoded.negative, -3.5, "negative")
+  assert_eq(decoded.prompt, "Frieren, 君の名前は？", "japanese utf-8")
+  assert_eq(decoded.escaped, 'line1\nline2\t"quoted"\\slash', "escaped chars")
+  assert_eq(#decoded.lines, 2, "array length")
+  assert_eq(decoded.lines[2].end_ms, 4500, "nested array field")
+
+  -- \uXXXX decoding (including Japanese kanji 君 = \u541b and emoji surrogate pair)
+  local udec, uerr = vox.json_decode('{"jp":"\\u541b","emoji":"\\uD83D\\uDE00"}')
+  assert(uerr == nil, "unicode decode error: " .. tostring(uerr))
+  assert_eq(udec.jp, "君", "\\u541b")
+  assert_eq(udec.emoji, "\240\159\152\128", "surrogate pair emoji")
+end
+
+-- 2. Config load/save in voxify_workers.json (preserves sibling keys)
+do
+  local tmp_cfg = os.tmpname()
+  local f = io.open(tmp_cfg, "wb")
+  f:write('{"unrelated_key":"keep_me","voxify":{"api_url":"https://old.example/api/transcribe"}}')
+  f:close()
+
+  local cfg = vox.load_config(tmp_cfg)
+  assert_eq(cfg.api_url, "https://old.example/api/transcribe", "loaded api_url")
+  cfg.api_url = "https://new.example/api/transcribe"
+  cfg.access_token = "tok123"
+  cfg.language = "Japanese (ja)"
+  cfg.py_script_path = "/opt/voxify_cli.py"
+  cfg.ffmpeg_path = "/opt/bin/ffmpeg"
+  assert(vox.save_config(cfg, tmp_cfg), "save_config failed")
+
+  local rawf = io.open(tmp_cfg, "rb")
+  local raw = rawf:read("*a")
+  rawf:close()
+  local doc = vox.json_decode(raw)
+  assert_eq(doc.unrelated_key, "keep_me", "preserve unrelated key")
+  assert_eq(doc.voxify.api_url, "https://new.example/api/transcribe", "saved api_url")
+  assert_eq(doc.voxify.access_token, "tok123", "saved access_token")
+  assert_eq(doc.voxify.language, "Japanese (ja)", "saved language")
+  assert_eq(doc.voxify.py_script_path, "/opt/voxify_cli.py", "saved py_script_path")
+  assert_eq(doc.voxify.ffmpeg_path, "/opt/bin/ffmpeg", "saved ffmpeg_path")
+
+  os.remove(tmp_cfg)
+end
+
+-- 3. Audio track resolution & cancellation cases
+do
+  -- Empty audio -> nil
+  mock_props = { audio_file = "", video_file = "" }
+  local p, err = vox.resolve_loaded_audio({})
+  assert_eq(p, nil, "empty audio returns nil")
+  assert(err ~= nil, "empty audio returns error")
+
+  -- ?dummy audio -> nil
+  mock_props = { audio_file = "?dummy:23.976:40000:1280:720:47:163:254:", video_file = "" }
+  p, err = vox.resolve_loaded_audio({})
+  assert_eq(p, nil, "dummy audio returns nil")
+  assert(err ~= nil, "dummy audio returns error")
+
+  -- ?video with valid video
+  mock_props = { audio_file = "?video", video_file = "ep01.mkv" }
+  p, err = vox.resolve_loaded_audio({})
+  assert_eq(p, "/tmp/anime_ep01/ep01.mkv", "?video resolves relative to ?script")
+  assert_eq(err, nil, "no error for ?video")
+
+  -- ?video with dummy video -> nil
+  mock_props = { audio_file = "?video", video_file = "?dummy:23.976:100" }
+  p, err = vox.resolve_loaded_audio({})
+  assert_eq(p, nil, "?video with dummy video returns nil")
+  assert(err ~= nil, "error expected for dummy video")
+
+  -- Fallback to [Aegisub Project Garbage] in subtitles table
+  mock_props = { audio_file = "", video_file = "" }
+  local subs_with_garbage = {
+    { class = "info", section = "Aegisub Project Garbage", key = "Audio File", value = "clip.wav" },
+  }
+  p, err = vox.resolve_loaded_audio(subs_with_garbage)
+  assert_eq(p, "/tmp/anime_ep01/clip.wav", "garbage fallback resolves relative audio")
+  assert_eq(err, nil, "no error for garbage fallback")
+
+  -- run_voxify cancels if no audio loaded
+  cancel_called = false
+  mock_props = { audio_file = "", video_file = "" }
+  vox.run_voxify({}, { 1 })
+  assert_eq(cancel_called, true, "run_voxify calls aegisub.cancel() when no audio loaded")
+end
+
+-- Helper mock subtitles container matching Aegisub's subtitles.insert API
+local function make_subs(initial)
+  local list = {}
+  for i = 1, #initial do
+    list[i] = initial[i]
+  end
+  list.insert = function(idx, line)
+    table.insert(list, idx, line)
+  end
+  return list
+end
+
+-- 4. Non-destructive appending in per_line mode
+do
+  local subs = make_subs({
+    { class = "dialogue", start_time = 1000, end_time = 2000, style = "Default", text = "orig 1" },
+    { class = "dialogue", start_time = 3000, end_time = 4500, style = "Default", text = "orig 2" },
+    { class = "dialogue", start_time = 5000, end_time = 6000, style = "Default", text = "untouched" },
+  })
+  local sel = vox.apply_transcription_results(subs, { 1, 2 }, {
+    ok = true,
+    mode = "per_line",
+    items = {
+      { source_index = 2, start_ms = 3000, end_ms = 4500, text = "trans 2" },
+      { source_index = 1, start_ms = 1000, end_ms = 2000, text = "trans 1" },
+    },
+  })
+  assert_eq(#subs, 5, "per_line total count")
+  assert_eq(subs[1].text, "orig 1", "orig 1 preserved")
+  assert_eq(subs[2].text, "trans 1", "trans 1 appended after orig 1")
+  assert_eq(subs[2].start_time, 1000, "trans 1 start_time")
+  assert_eq(subs[3].text, "orig 2", "orig 2 preserved")
+  assert_eq(subs[4].text, "trans 2", "trans 2 appended after orig 2")
+  assert_eq(subs[4].end_time, 4500, "trans 2 end_time")
+  assert_eq(subs[5].text, "untouched", "line 3 untouched")
+  assert_eq(sel[1], 2, "new selection[1]")
+  assert_eq(sel[2], 4, "new selection[2]")
+end
+
+-- 5. Non-destructive appending in span mode
+do
+  local subs = make_subs({
+    { class = "dialogue", start_time = 10000, end_time = 12000, style = "Main", layer = 1, actor = "Hero", text = "orig 1" },
+    { class = "dialogue", start_time = 13000, end_time = 16000, style = "Main", layer = 1, actor = "Hero", text = "orig 2" },
+  })
+  local sel = vox.apply_transcription_results(subs, { 1, 2 }, {
+    ok = true,
+    mode = "span",
+    span_start_ms = 10000,
+    segments = {
+      { start_ms = 10200, end_ms = 12500, text = "seg A" },
+      { start_ms = 12800, end_ms = 15900, text = "seg B" },
+    },
+  })
+  assert_eq(#subs, 4, "span total count")
+  assert_eq(subs[1].text, "orig 1", "span orig 1 preserved")
+  assert_eq(subs[2].text, "orig 2", "span orig 2 preserved")
+  assert_eq(subs[3].text, "seg A", "span seg A appended")
+  assert_eq(subs[3].start_time, 10200, "seg A start_time")
+  assert_eq(subs[3].end_time, 12500, "seg A end_time")
+  assert_eq(subs[3].style, "Main", "seg A style cloned")
+  assert_eq(subs[3].actor, "Hero", "seg A actor cloned")
+  assert_eq(subs[4].text, "seg B", "span seg B appended")
+  assert_eq(subs[4].start_time, 12800, "seg B start_time")
+  assert_eq(subs[4].end_time, 15900, "seg B end_time")
+  assert_eq(sel[1], 3, "span selection[1]")
+  assert_eq(sel[2], 4, "span selection[2]")
+end
+
+print("ALL LUA 5.1 TESTS PASSED")
