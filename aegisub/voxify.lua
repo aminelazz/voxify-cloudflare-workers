@@ -460,10 +460,20 @@ local function get_config_path()
   return get_config_dir() .. SEP .. CONFIG_FILENAME
 end
 
-local function suggest_py_script_path()
-  local candidate = get_script_dir() .. SEP .. "voxify_cli.py"
-  if file_exists(candidate) then
-    return candidate
+local function is_python_script(path)
+  return type(path) == "string" and path:lower():match("%.py$") ~= nil
+end
+
+local function suggest_py_script_path(base_dir)
+  local dir = (base_dir and base_dir ~= "") and base_dir or get_script_dir()
+  local bin_name = IS_WINDOWS and "voxify_cli.exe" or "voxify_cli"
+  local bin_candidate = dir .. SEP .. bin_name
+  if file_exists(bin_candidate) then
+    return bin_candidate
+  end
+  local py_candidate = dir .. SEP .. "voxify_cli.py"
+  if file_exists(py_candidate) then
+    return py_candidate
   end
   return ""
 end
@@ -561,14 +571,21 @@ local function resolve_python_bin(cfg)
   return "python3"
 end
 
-local function run_python_helper(cfg, args)
-  local parts = { shell_quote(resolve_python_bin(cfg)), shell_quote(cfg.py_script_path) }
+local function build_helper_command(cfg, args)
+  local parts = {}
+  if is_python_script(cfg.py_script_path) then
+    table.insert(parts, shell_quote(resolve_python_bin(cfg)))
+  end
+  table.insert(parts, shell_quote(cfg.py_script_path))
   for i = 1, #args do
     table.insert(parts, args[i])
   end
   local inner = table.concat(parts, " ")
-  local cmd = IS_WINDOWS and ('"' .. inner .. '"') or inner
-  return exec_ok(cmd)
+  return IS_WINDOWS and ('"' .. inner .. '"') or inner
+end
+
+local function run_python_helper(cfg, args)
+  return exec_ok(build_helper_command(cfg, args))
 end
 
 local function temp_file_path(suffix)
@@ -811,7 +828,7 @@ local function build_dialog(cfg)
       text = cfg.access_token,
     },
 
-    { class = "label", x = 0, y = 6, width = 1, height = 1, label = "Python Script Path:" },
+    { class = "label", x = 0, y = 6, width = 1, height = 1, label = "Helper Path (.exe / bin / .py):" },
     {
       class = "edit",
       name = "py_script_path",
@@ -860,8 +877,8 @@ end
 local function handle_download_ffmpeg(cfg)
   if cfg.py_script_path == "" or not file_exists(cfg.py_script_path) then
     show_message(
-      "Python script not found",
-      "Please specify a valid path to voxify_cli.py before downloading FFmpeg."
+      "Helper not found",
+      "Please specify a valid path to voxify_cli (or voxify_cli.py) before downloading FFmpeg."
     )
     return
   end
@@ -885,7 +902,7 @@ local function handle_download_ffmpeg(cfg)
     save_config(cfg, cfg_path)
     show_message("FFmpeg downloaded", "Installed to:\n" .. parsed.ffmpeg_path)
   else
-    local err_msg = (parsed and parsed.error) or "Failed to download FFmpeg. Ensure Python 3 is installed and you have internet access."
+    local err_msg = (parsed and parsed.error) or "Failed to download FFmpeg. Check the helper path (voxify_cli / voxify_cli.py) and your internet connection."
     show_message("FFmpeg download failed", err_msg)
   end
 end
@@ -937,8 +954,8 @@ local function run_voxify(subtitles, selected_lines)
 
   if cfg.py_script_path == "" or not file_exists(cfg.py_script_path) then
     show_message(
-      "Voxify — Missing Python Helper",
-      "Python script not found:\n" .. (cfg.py_script_path ~= "" and cfg.py_script_path or "(empty)")
+      "Voxify — Missing Helper",
+      "Helper not found:\n" .. (cfg.py_script_path ~= "" and cfg.py_script_path or "(empty)")
     )
     aegisub.cancel()
     return
@@ -1009,7 +1026,7 @@ local function run_voxify(subtitles, selected_lines)
   local parsed = raw_out and json_decode(raw_out) or nil
   if not ok or not parsed or not parsed.ok then
     local err_msg = (parsed and parsed.error)
-      or "Transcription failed. Check Python 3, voxify_cli.py path, FFmpeg path, and Worker API URL."
+      or "Transcription failed. Check helper path (voxify_cli / voxify_cli.py), FFmpeg path, and Worker API URL."
     show_message("Voxify — Transcription Error", err_msg)
     aegisub.cancel()
     return
@@ -1038,6 +1055,9 @@ if _G.VOXIFY_TEST_MODE then
     get_config_path = get_config_path,
     load_config = load_config,
     save_config = save_config,
+    is_python_script = is_python_script,
+    suggest_py_script_path = suggest_py_script_path,
+    build_helper_command = build_helper_command,
     resolve_loaded_audio = resolve_loaded_audio,
     apply_transcription_results = apply_transcription_results,
     run_voxify = run_voxify,

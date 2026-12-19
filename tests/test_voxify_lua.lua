@@ -216,4 +216,45 @@ do
   assert_eq(sel[2], 4, "span selection[2]")
 end
 
+-- 6. Compiled binary detection and direct execution command building
+do
+  assert_eq(vox.is_python_script("/opt/voxify_cli.py"), true, ".py is python")
+  assert_eq(vox.is_python_script("C:\\tools\\VOXIFY_CLI.PY"), true, ".PY is python")
+  assert_eq(vox.is_python_script("C:\\tools\\voxify_cli.exe"), false, ".exe is binary")
+  assert_eq(vox.is_python_script("/opt/voxify_cli"), false, "extensionless is binary")
+
+  local py_cmd = vox.build_helper_command(
+    { python_bin = "python3", py_script_path = "/opt/voxify_cli.py" },
+    { "--help" }
+  )
+  assert_eq(py_cmd, "'python3' '/opt/voxify_cli.py' --help", "python helper command")
+
+  local bin_cmd = vox.build_helper_command(
+    { python_bin = "python3", py_script_path = "/opt/voxify_cli" },
+    { "--help" }
+  )
+  assert_eq(bin_cmd, "'/opt/voxify_cli' --help", "compiled binary command omits python3")
+
+  -- suggest_py_script_path prefers sibling compiled binary over .py fallback
+  local tmp_dir = os.tmpname()
+  os.remove(tmp_dir)
+  assert(os.execute("mkdir -p '" .. tmp_dir .. "'") == 0, "mkdir tmp_dir failed")
+
+  local py_file = tmp_dir .. "/voxify_cli.py"
+  local bin_file = tmp_dir .. "/voxify_cli"
+  local f1 = io.open(py_file, "wb")
+  f1:write("# stub\n")
+  f1:close()
+  assert_eq(vox.suggest_py_script_path(tmp_dir), py_file, "falls back to .py when only .py exists")
+
+  local f2 = io.open(bin_file, "wb")
+  f2:write("bin")
+  f2:close()
+  assert_eq(vox.suggest_py_script_path(tmp_dir), bin_file, "prefers binary over .py when both exist")
+
+  os.remove(py_file)
+  os.remove(bin_file)
+  os.execute("rmdir '" .. tmp_dir .. "'")
+end
+
 print("ALL LUA 5.1 TESTS PASSED")

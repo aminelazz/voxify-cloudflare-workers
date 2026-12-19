@@ -1,0 +1,145 @@
+name: Release Voxify for Aegisub
+
+on:
+  push:
+    tags:
+      - '*'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test Python & Lua 5.1
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Install Lua 5.1
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lua5.1
+
+      - name: Run Python unit tests
+        run: python3 -m unittest discover -s tests -p "test_*.py" -v
+
+      - name: Syntax-check and test Lua 5.1 script
+        run: |
+          luac5.1 -p aegisub/voxify.lua
+          lua5.1 tests/test_voxify_lua.lua
+
+  build:
+    name: Build (${{ matrix.platform }})
+    needs: test
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows-x64
+            binary_name: voxify_cli.exe
+          - os: ubuntu-24.04
+            platform: linux-x64
+            binary_name: voxify_cli
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Compute version and archive name
+        shell: bash
+        run: |
+          RAW_TAG="${GITHUB_REF_NAME}"
+          CLEAN_VER="${RAW_TAG#v}"
+          CLEAN_VER="${CLEAN_VER#V}"
+          echo "CLEAN_VER=${CLEAN_VER}" >> "$GITHUB_ENV"
+          echo "ZIP_NAME=voxify-aegisub-v${CLEAN_VER}-${{ matrix.platform }}.zip" >> "$GITHUB_ENV"
+
+      - name: Install PyInstaller
+        shell: bash
+        run: python -m pip install --upgrade pip pyinstaller
+
+      - name: Build standalone executable
+        shell: bash
+        run: pyinstaller --onefile --clean --name voxify_cli aegisub/voxify_cli.py
+
+      - name: Smoke-test compiled executable
+        shell: bash
+        run: ./dist/${{ matrix.binary_name }} --help
+
+      - name: Bundle flat zip (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          mkdir -p stage
+          cp aegisub/voxify.lua stage/voxify.lua
+          cp "dist/${{ matrix.binary_name }}" "stage/${{ matrix.binary_name }}"
+          chmod +x "stage/${{ matrix.binary_name }}"
+          (cd stage && zip -9 "../${ZIP_NAME}" voxify.lua "${{ matrix.binary_name }}")
+          unzip -l "${ZIP_NAME}"
+
+      - name: Bundle flat zip (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path stage | Out-Null
+          Copy-Item aegisub/voxify.lua stage/voxify.lua
+          Copy-Item "dist/${{ matrix.binary_name }}" "stage/${{ matrix.binary_name }}"
+          Compress-Archive -Path "stage/voxify.lua", "stage/${{ matrix.binary_name }}" -DestinationPath "$env:ZIP_NAME" -Force
+
+      - name: Upload bundle artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: bundle-${{ matrix.platform }}
+          path: ${{ env.ZIP_NAME }}
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download release bundles
+        uses: actions/download-artifact@v8
+        with:
+          pattern: bundle-*
+          merge-multiple: true
+          path: release-assets
+
+      - name: Generate SHA-256 checksums
+        shell: bash
+        run: |
+          (cd release-assets && sha256sum *.zip > SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+      - name: Create or update GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          RAW_TAG="${GITHUB_REF_NAME}"
+          CLEAN_VER="${RAW_TAG#v}"
+          CLEAN_VER="${CLEAN_VER#V}"
+          RELEASE_TITLE="Voxify for Aegisub v${CLEAN_VER}"
+
+          if gh release view "$RAW_TAG" >/dev/null 2>&1; then
+            gh release edit "$RAW_TAG" --title "$RELEASE_TITLE"
+            gh release upload "$RAW_TAG" release-assets/* --clobber
+          else
+            gh release create "$RAW_TAG" release-assets/* \
+              --title "$RELEASE_TITLE" \
+              --generate-notes
+          fi

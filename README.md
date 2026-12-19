@@ -105,15 +105,29 @@ When `ACCESS_TOKEN` is set, the UI automatically reveals a session passphrase ba
 Transcribe or translate selected lines directly inside Aegisub without leaving your subtitle editor. The integration consists of two dependency-free files under [`aegisub/`](./aegisub):
 
 - **`aegisub/voxify.lua`** — Aegisub Automation 4 macro (Lua 5.1 / LuaJIT, built-in JSON codec).
-- **`aegisub/voxify_cli.py`** — Python 3.8+ standard-library-only helper (no `pip install` needed).
+- **`aegisub/voxify_cli.py`** — Python 3.8+ standard-library-only helper (no `pip install` needed), also shipped as prebuilt standalone **Windows (`.exe`)** and **Linux** binaries on GitHub Releases.
 
 ### Installation
 
-1. Copy **`aegisub/voxify.lua`** (and optionally **`aegisub/voxify_cli.py`** right beside it so the script auto-detects its path) into Aegisub's `automation/autoload/` folder:
+#### Option A: Prebuilt Releases (Recommended — No Python Required)
+
+1. Download the archive for your OS from **GitHub Releases** (`Voxify for Aegisub v{TAG_NAME}`):
+   - **Windows:** `voxify-aegisub-v*-windows-x64.zip` (`voxify.lua` + `voxify_cli.exe`)
+   - **Linux:** `voxify-aegisub-v*-linux-x64.zip` (`voxify.lua` + `voxify_cli`)
+2. Extract both files directly into Aegisub's `automation/autoload/` folder:
    - **Windows:** `%APPDATA%\Aegisub\automation\autoload\`
-   - **Linux / macOS:** `~/.config/aegisub/automation/autoload/` (or `~/.aegisub/automation/autoload/`)
+   - **Linux:** `~/.config/aegisub/automation/autoload/` (or `~/.aegisub/automation/autoload/`)
+3. In Aegisub, reload automation scripts (**Automation → Automation… → Rescan Autoload Dir**), open an audio or video file, select dialogue lines, and run **Automation → Voxify Transcribe**. `voxify.lua` auto-detects the sibling `voxify_cli.exe` / `voxify_cli` binary automatically.
+
+#### Option B: From Source (Python 3)
+
+1. Copy **`aegisub/voxify.lua`** and **`aegisub/voxify_cli.py`** together into Aegisub's `automation/autoload/` folder.
 2. Ensure **Python 3** is installed (`python` on Windows, `python3` on Linux/macOS).
-3. In Aegisub, reload automation scripts (**Automation → Automation… → Rescan Autoload Dir**), open an audio or video file, select dialogue lines, and run **Automation → Voxify Transcribe**.
+3. Reload automation scripts in Aegisub and run **Automation → Voxify Transcribe**.
+
+#### Automated Release Builds
+
+Pushing any Git tag triggers [`.github/workflows/release-aegisub.yml`](./.github/workflows/release-aegisub.yml), which runs the Python & Lua 5.1 test suites, builds standalone `--onefile` executables with PyInstaller on `windows-latest` and `ubuntu-24.04`, bundles flat OS-specific `.zip` archives with `voxify.lua`, generates `SHA256SUMS.txt`, and publishes a GitHub Release titled `Voxify for Aegisub v{TAG_NAME}` (normalizing leading `v`/`V` so both `1.0.0` and `v1.0.0` produce `Voxify for Aegisub v1.0.0`).
 
 ### Usage & Features
 

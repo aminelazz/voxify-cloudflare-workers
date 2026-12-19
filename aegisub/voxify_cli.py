@@ -21,6 +21,7 @@ from pathlib import Path
 import platform
 import re
 import shutil
+import ssl
 import subprocess
 import sys
 import tarfile
@@ -30,6 +31,29 @@ import urllib.request
 import uuid
 import wave
 import zipfile
+
+_LINUX_CA_CANDIDATES = (
+    "/etc/ssl/certs/ca-certificates.crt",
+    "/etc/pki/tls/certs/ca-bundle.crt",
+    "/etc/ssl/ca-bundle.pem",
+    "/etc/ssl/cert.pem",
+)
+
+
+def _get_ssl_context() -> ssl.SSLContext:
+    """Return an SSL context with cross-distro Linux CA bundle fallback for PyInstaller binaries."""
+    ctx = ssl.create_default_context()
+    if os.name == "nt":
+        return ctx
+    paths = ssl.get_default_verify_paths()
+    has_cafile = bool(paths.cafile and Path(paths.cafile).is_file())
+    has_capath = bool(paths.capath and Path(paths.capath).is_dir())
+    if not has_cafile and not has_capath:
+        for candidate in _LINUX_CA_CANDIDATES:
+            if Path(candidate).is_file():
+                ctx.load_verify_locations(cafile=candidate)
+                break
+    return ctx
 
 TARGET_SAMPLE_RATE = 16000
 SINGLE_CHUNK_MAX_SEC = 120
@@ -475,7 +499,7 @@ def post_transcribe(
 
     req = urllib.request.Request(api_url, data=body, headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with urllib.request.urlopen(req, timeout=timeout, context=_get_ssl_context()) as resp:
             raw = resp.read().decode("utf-8", errors="replace")
             data = json.loads(raw) if raw.strip() else {}
             if not isinstance(data, dict):
@@ -709,14 +733,14 @@ def _http_get_json(url: str, timeout: int = 30) -> dict:
             "Accept": "application/vnd.github+json",
         },
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with urllib.request.urlopen(req, timeout=timeout, context=_get_ssl_context()) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
 def _download_file(url: str, dest: Path, timeout: int = 300) -> None:
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     dest.parent.mkdir(parents=True, exist_ok=True)
-    with urllib.request.urlopen(req, timeout=timeout) as resp, dest.open("wb") as out:
+    with urllib.request.urlopen(req, timeout=timeout, context=_get_ssl_context()) as resp, dest.open("wb") as out:
         shutil.copyfileobj(resp, out)
 
 
