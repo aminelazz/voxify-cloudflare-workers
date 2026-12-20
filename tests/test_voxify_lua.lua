@@ -410,7 +410,7 @@ do
   end
 
   local step = 0
-  local expected_buttons = { "Transcribe", "Browse Helper", "Browse FFmpeg", "ffmpeg doesn't exist", "Cancel" }
+  local expected_buttons = { "Transcribe", "Browse Helper", "Browse FFmpeg", "Download FFmpeg", "Cancel" }
   mock_props = { audio_file = "/tmp/anime_ep01/ep01.mkv", video_file = "" }
   cancel_called = false
 

@@ -138,11 +138,11 @@ Pushing any Git tag triggers [`.github/workflows/release-aegisub.yml`](./.github
 - **Language Auto-Detection:** Defaults to `Auto-detect` — `voxify_cli.py` reads the first audio stream's language tag via `ffprobe` (e.g. `jpn` → `ja`), falling back to Whisper auto-detection if untagged. You can also override it in the dropdown.
 - **VAD & Prompt:** `vad_filter` is always sent as `true`. An optional multi-line **Initial Prompt** box lets you pass anime character names and terminology (newlines are flattened to spaces automatically).
 - **File Pickers (`Browse Helper` / `Browse FFmpeg`):** Use the bottom **`Browse Helper`** and **`Browse FFmpeg`** buttons to open Aegisub's OS file selector for `voxify_cli` / `voxify_cli.exe` / `voxify_cli.py` and `ffmpeg` — picking a file updates the path, auto-saves it, and re-opens the dialog pre-filled.
-- **Built-in FFmpeg Downloader:** Click **`ffmpeg doesn't exist`** in the dialog to download static FFmpeg + FFprobe into `<config_dir>/bin/` and save the path automatically:
+- **Built-in FFmpeg Downloader:** Click **`Download FFmpeg`** in the dialog to download static FFmpeg + FFprobe into `<config_dir>/bin/` and save the path automatically:
   - **Windows:** `shinchiro/mpv-winbuild-cmake` (auto-fetches `7zr.exe` if 7-Zip isn't installed, matching MPV's `updater.ps1` approach).
   - **Linux:** `BtbN/FFmpeg-Builds` static GPL `.tar.xz`.
   - **macOS:** `evermeet.cx` static release `.zip`.
-- **Config Persistence:** Auto-saved on every action (`Transcribe`, `Browse Helper`, `Browse FFmpeg`, and `ffmpeg doesn't exist`) under the `"voxify"` key in a dedicated file so it never collides with Aegisub's own `config.json`:
+- **Config Persistence:** Auto-saved on every action (`Transcribe`, `Browse Helper`, `Browse FFmpeg`, and `Download FFmpeg`) under the `"voxify"` key in a dedicated file so it never collides with Aegisub's own `config.json`:
   - **Windows:** `%APPDATA%\aegisub\config\voxify_workers.json`
   - **Linux / macOS:** `~/.config/aegisub/config/voxify_workers.json`
 

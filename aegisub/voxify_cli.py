@@ -307,7 +307,7 @@ def extract_wav_segment(
         )
     except FileNotFoundError as exc:
         raise RuntimeError(
-            f"FFmpeg executable not found: {ffmpeg_bin}. Set a valid FFmpeg path or click \"ffmpeg doesn't exist\"."
+            f'FFmpeg executable not found: {ffmpeg_bin}. Set a valid FFmpeg path or click "Download FFmpeg".'
         ) from exc
     except subprocess.SubprocessError as exc:
         raise RuntimeError(f"FFmpeg execution failed: {exc}") from exc
@@ -624,7 +624,7 @@ def run_job(job: dict) -> dict:
     ffmpeg_bin = resolve_executable(explicit_ffmpeg, "ffmpeg", extra_dirs=extra_dirs)
     if not ffmpeg_bin:
         raise RuntimeError(
-            "FFmpeg executable not found. Specify its path in the dialog or click \"ffmpeg doesn't exist\" to download it."
+            'FFmpeg executable not found. Specify its path in the dialog or click "Download FFmpeg".'
         )
 
     effective_language: str | None

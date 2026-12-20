@@ -870,7 +870,7 @@ local function build_dialog(cfg)
       width = INPUT_WIDTH,
       height = 1,
       text = cfg.ffmpeg_path,
-      hint = "Path to ffmpeg executable (or click Browse FFmpeg / ffmpeg doesn't exist)",
+      hint = "Path to ffmpeg executable (or click Browse FFmpeg / Download FFmpeg)",
     },
   }
 end
@@ -1012,7 +1012,7 @@ local function run_voxify(subtitles, selected_lines)
     save_config(cfg, cfg_path)
   end
 
-  local buttons = { "Transcribe", "Browse Helper", "Browse FFmpeg", "ffmpeg doesn't exist", "Cancel" }
+  local buttons = { "Transcribe", "Browse Helper", "Browse FFmpeg", "Download FFmpeg", "Cancel" }
   local btn_ids = { ok = "Transcribe", cancel = "Cancel" }
 
   while true do
@@ -1029,7 +1029,7 @@ local function run_voxify(subtitles, selected_lines)
       handle_browse_helper(cfg, cfg_path)
     elseif pressed == "Browse FFmpeg" then
       handle_browse_ffmpeg(cfg, cfg_path)
-    elseif pressed == "ffmpeg doesn't exist" then
+    elseif pressed == "Download FFmpeg" then
       handle_download_ffmpeg(cfg, cfg_path)
     elseif pressed == "Transcribe" then
       break
