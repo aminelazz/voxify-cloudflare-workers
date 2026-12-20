@@ -436,6 +436,24 @@ local function get_script_dir()
   return "."
 end
 
+local function get_parent_dir(path)
+  if type(path) ~= "string" or path == "" then
+    return ""
+  end
+  local cleaned = path:gsub("[/\\]+$", "")
+  local dir = cleaned:match("^(.*)[/\\][^/\\]+$")
+  if dir and dir ~= "" then
+    if IS_WINDOWS and dir:match("^%a:$") then
+      return dir .. "\\"
+    end
+    return dir
+  end
+  if not IS_WINDOWS and cleaned:sub(1, 1) == "/" then
+    return "/"
+  end
+  return ""
+end
+
 local function get_config_dir()
   if IS_WINDOWS then
     local base = os.getenv("APPDATA")
@@ -757,6 +775,8 @@ end
 -- Dialog UI & Main Macro Entrypoint
 -- ============================================================
 
+local INPUT_WIDTH = 40
+
 local function build_dialog(cfg)
   return {
     { class = "label", x = 0, y = 0, width = 1, height = 1, label = "Mode:" },
@@ -765,7 +785,7 @@ local function build_dialog(cfg)
       name = "mode",
       x = 1,
       y = 0,
-      width = 3,
+      width = INPUT_WIDTH,
       height = 1,
       items = { MODE_PER_LINE, MODE_SPAN },
       value = cfg.mode,
@@ -777,7 +797,7 @@ local function build_dialog(cfg)
       name = "task",
       x = 1,
       y = 1,
-      width = 3,
+      width = INPUT_WIDTH,
       height = 1,
       items = { TASK_TRANSCRIBE, TASK_TRANSLATE },
       value = cfg.task,
@@ -789,7 +809,7 @@ local function build_dialog(cfg)
       name = "language",
       x = 1,
       y = 2,
-      width = 3,
+      width = INPUT_WIDTH,
       height = 1,
       items = LANGUAGE_OPTIONS,
       value = cfg.language,
@@ -797,57 +817,60 @@ local function build_dialog(cfg)
 
     { class = "label", x = 0, y = 3, width = 1, height = 1, label = "Initial Prompt (optional):" },
     {
-      class = "edit",
+      class = "textbox",
       name = "initial_prompt",
       x = 1,
       y = 3,
-      width = 3,
-      height = 1,
+      width = INPUT_WIDTH,
+      height = 2,
       text = cfg.initial_prompt,
+      hint = "Optional anime character names, terms, or context (newlines flattened to spaces)",
     },
 
-    { class = "label", x = 0, y = 4, width = 1, height = 1, label = "Worker API URL:" },
+    { class = "label", x = 0, y = 5, width = 1, height = 1, label = "Worker API URL:" },
     {
       class = "edit",
       name = "api_url",
       x = 1,
-      y = 4,
-      width = 3,
+      y = 5,
+      width = INPUT_WIDTH,
       height = 1,
       text = cfg.api_url,
     },
 
-    { class = "label", x = 0, y = 5, width = 1, height = 1, label = "Access Token (optional):" },
+    { class = "label", x = 0, y = 6, width = 1, height = 1, label = "Access Token (optional):" },
     {
       class = "edit",
       name = "access_token",
       x = 1,
-      y = 5,
-      width = 3,
+      y = 6,
+      width = INPUT_WIDTH,
       height = 1,
       text = cfg.access_token,
     },
 
-    { class = "label", x = 0, y = 6, width = 1, height = 1, label = "Helper Path (.exe / bin / .py):" },
+    { class = "label", x = 0, y = 7, width = 1, height = 1, label = "Helper Path (.exe / bin / .py):" },
     {
       class = "edit",
       name = "py_script_path",
       x = 1,
-      y = 6,
-      width = 3,
+      y = 7,
+      width = INPUT_WIDTH,
       height = 1,
       text = cfg.py_script_path,
+      hint = "Path to voxify_cli.exe, voxify_cli, or voxify_cli.py (or click Browse Helper)",
     },
 
-    { class = "label", x = 0, y = 7, width = 1, height = 1, label = "FFmpeg Path:" },
+    { class = "label", x = 0, y = 8, width = 1, height = 1, label = "FFmpeg Path:" },
     {
       class = "edit",
       name = "ffmpeg_path",
       x = 1,
-      y = 7,
-      width = 3,
+      y = 8,
+      width = INPUT_WIDTH,
       height = 1,
       text = cfg.ffmpeg_path,
+      hint = "Path to ffmpeg executable (or click Browse FFmpeg / ffmpeg doesn't exist)",
     },
   }
 end
@@ -867,14 +890,75 @@ local function apply_dialog_values(cfg, res)
   cfg.mode = res.mode or cfg.mode
   cfg.task = res.task or cfg.task
   cfg.language = res.language or cfg.language
-  cfg.initial_prompt = trim(res.initial_prompt or "")
+  cfg.initial_prompt = trim((res.initial_prompt or ""):gsub("[\r\n]+", " "))
   cfg.api_url = trim(res.api_url or "")
   cfg.access_token = trim(res.access_token or "")
   cfg.py_script_path = trim(res.py_script_path or "")
   cfg.ffmpeg_path = trim(res.ffmpeg_path or "")
 end
 
-local function handle_download_ffmpeg(cfg)
+local function handle_browse_helper(cfg, cfg_path)
+  if not (aegisub and aegisub.dialog and aegisub.dialog.open) then
+    show_message(
+      "Voxify",
+      "File selector is not supported by this version of Aegisub. Please paste the path manually."
+    )
+    return false
+  end
+
+  local start_dir = get_parent_dir(cfg.py_script_path)
+  if start_dir == "" then
+    local script_dir = get_script_dir()
+    if script_dir ~= "" and script_dir ~= "." then
+      start_dir = script_dir
+    end
+  end
+
+  local wildcard = IS_WINDOWS
+    and "Voxify Helper (*.exe;*.py)|*.exe;*.py|All files (*.*)|*.*"
+    or "All files (*)|*|Python scripts (*.py)|*.py"
+
+  local chosen = aegisub.dialog.open("Select Voxify Helper (.exe / binary / .py)", start_dir, "", wildcard, false, true)
+  if type(chosen) == "string" and trim(chosen) ~= "" then
+    cfg.py_script_path = trim(chosen)
+    save_config(cfg, cfg_path)
+    return true
+  end
+  return false
+end
+
+local function handle_browse_ffmpeg(cfg, cfg_path)
+  if not (aegisub and aegisub.dialog and aegisub.dialog.open) then
+    show_message(
+      "Voxify",
+      "File selector is not supported by this version of Aegisub. Please paste the path manually."
+    )
+    return false
+  end
+
+  local start_dir = get_parent_dir(cfg.ffmpeg_path)
+  if start_dir == "" then
+    local exe = IS_WINDOWS and "ffmpeg.exe" or "ffmpeg"
+    local bin_dir = get_config_dir() .. SEP .. "bin"
+    if file_exists(bin_dir .. SEP .. exe) then
+      start_dir = bin_dir
+    end
+  end
+
+  local wildcard = IS_WINDOWS
+    and "FFmpeg (ffmpeg.exe)|ffmpeg.exe|Executables (*.exe)|*.exe|All files (*.*)|*.*"
+    or "All files (*)|*"
+
+  local chosen = aegisub.dialog.open("Select FFmpeg Executable", start_dir, "", wildcard, false, true)
+  if type(chosen) == "string" and trim(chosen) ~= "" then
+    cfg.ffmpeg_path = trim(chosen)
+    save_config(cfg, cfg_path)
+    return true
+  end
+  return false
+end
+
+local function handle_download_ffmpeg(cfg, cfg_path)
   if cfg.py_script_path == "" or not file_exists(cfg.py_script_path) then
     show_message(
       "Helper not found",
@@ -883,7 +967,7 @@ local function handle_download_ffmpeg(cfg)
     return
   end
 
-  local cfg_path = get_config_path()
+  cfg_path = cfg_path or get_config_path()
   local out_path = temp_file_path("_voxify_dl.json")
   local ok = run_python_helper(cfg, {
     "--download-ffmpeg",
@@ -928,7 +1012,7 @@ local function run_voxify(subtitles, selected_lines)
     save_config(cfg, cfg_path)
   end
 
-  local buttons = { "Transcribe", "Save Config", "ffmpeg doesn't exist", "Cancel" }
+  local buttons = { "Transcribe", "Browse Helper", "Browse FFmpeg", "ffmpeg doesn't exist", "Cancel" }
   local btn_ids = { ok = "Transcribe", cancel = "Cancel" }
 
   while true do
@@ -941,12 +1025,12 @@ local function run_voxify(subtitles, selected_lines)
     apply_dialog_values(cfg, res)
     save_config(cfg, cfg_path)
 
-    if pressed == "Save Config" then
-      show_message("Voxify", "Config saved to:\n" .. cfg_path)
-      aegisub.cancel()
-      return
+    if pressed == "Browse Helper" then
+      handle_browse_helper(cfg, cfg_path)
+    elseif pressed == "Browse FFmpeg" then
+      handle_browse_ffmpeg(cfg, cfg_path)
     elseif pressed == "ffmpeg doesn't exist" then
-      handle_download_ffmpeg(cfg)
+      handle_download_ffmpeg(cfg, cfg_path)
     elseif pressed == "Transcribe" then
       break
     end
@@ -1053,8 +1137,13 @@ if _G.VOXIFY_TEST_MODE then
     json_decode = json_decode,
     get_config_dir = get_config_dir,
     get_config_path = get_config_path,
+    get_parent_dir = get_parent_dir,
     load_config = load_config,
     save_config = save_config,
+    build_dialog = build_dialog,
+    apply_dialog_values = apply_dialog_values,
+    handle_browse_helper = handle_browse_helper,
+    handle_browse_ffmpeg = handle_browse_ffmpeg,
     is_python_script = is_python_script,
     suggest_py_script_path = suggest_py_script_path,
     build_helper_command = build_helper_command,
